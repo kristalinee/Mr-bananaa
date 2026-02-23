@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Tuan Pisang</title>
+    <!-- Memuat Tailwind CSS langsung melalui CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    animation: {
+                        'spin-slow': 'spin 3s linear infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Gaya tambahan yang tidak ada di utilitas standar Tailwind */
+        body { margin: 0; overflow-x: hidden; }
+        .kitchen-bg {
+            transition: background-color 1s ease, background-image 1s ease;
+        }
+    </style>
+</head>
+<body class="bg-black">
+    <!-- Kontainer Utama Aplikasi -->
+    <div id="app" class="min-h-screen font-sans flex flex-col items-center overflow-hidden transition-all duration-1000"></div>
+
+    <script>
+        // --- ICONS SVG (Pengganti Lucide React) ---
+        const icons = {
+            heart: (lives) => `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8 fill-red-500 text-red-500 ${lives === 1 ? 'animate-ping' : 'animate-pulse'}"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`,
+            heartCrack: (lives) => `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8 ${lives === 3 ? 'text-gray-300' : 'text-red-950'}"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="m12 13-1-1 2-2-3-3 2-2"/></svg>`,
+            play: `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+            refresh: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin-slow"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+            flame: (lives) => `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${lives === 1 ? 'animate-bounce text-red-800' : ''}"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`
+        };
+
+        // --- DATA ---
+        const FOOD_DATABASE = [
+            { id: 'burger', emoji: '🍔', name: 'Burger' },
+            { id: 'pizza', emoji: '🍕', name: 'Pizza' },
+            { id: 'apple', emoji: '🍎', name: 'Apel' },
+            { id: 'candy', emoji: '🍬', name: 'Permen' },
+            { id: 'broccoli', emoji: '🥦', name: 'Brokoli' },
+            { id: 'fries', emoji: '🍟', name: 'Kentang Goreng' },
+            { id: 'donut', emoji: '🍩', name: 'Donat' },
+            { id: 'chicken', emoji: '🍗', name: 'Paha Ayam' },
+            { id: 'watermelon', emoji: '🍉', name: 'Semangka' },
+            { id: 'grape', emoji: '🍇', name: 'Anggur' },
+            { id: 'cake', emoji: '🍰', name: 'Kue' },
+            { id: 'hotdog', emoji: '🌭', name: 'Hotdog' },
+            { id: 'icecream', emoji: '🍦', name: 'Es Krim' },
+            { id: 'taco', emoji: '🌮', name: 'Taco' },
+            { id: 'cookie', emoji: '🍪', name: 'Biskuit' },
+        ];
+
+        // --- STATE MANAGEMENT ---
+        let state = {
+            gameState: 'start', // 'start', 'playing', 'gameover'
+            score: 0,
+            lives: 3,
+            tableFoods: [],
+            targetFood: null,
+            emotion: 'normal',
+            isProcessing: false,
+            message: '',
+            flicker: false
+        };
+
+        let flickerInterval = null;
+
+        function setState(newState) {
+            state = { ...state, ...newState };
+            render();
+            manageFlickerEffect();
+        }
+
+        // --- LOGIC ---
+        const shuffleArray = (array) => [...array].sort(() => Math.random() - 0.5);
+
+        function generateRound(currentLives) {
+            const shuffledFoods = shuffleArray(FOOD_DATABASE);
+            const selectedFoods = shuffledFoods.slice(0, 6);
+            const requested = selectedFoods[Math.floor(Math.random() * selectedFoods.length)];
+            
+            let msg = '';
+            if (currentLives === 3) {
+                msg = `Aku lapar! Tolong ambilkan ${requested.name} ${requested.emoji} dari dapur!`;
+            } else if (currentLives === 2) {
+                msg = `CEPAT! POTONGKAN AKU ${requested.name.toUpperCase()} ${requested.emoji} SEKARANG!`;
+            } else {
+                msg = `SAYAT ${requested.name.toUpperCase()} ${requested.emoji} ITU ATAU KAU YANG KUSAYAT-`;
+            }
+
+            setState({
+                tableFoods: shuffleArray(selectedFoods),
+                targetFood: requested,
+                emotion: 'normal',
+                message: msg,
+                isProcessing: false
+            });
+        }
+
+        window.startGame = function() {
+            state.score = 0;
+            state.lives = 3;
+            state.gameState = 'playing';
+            generateRound(3);
+        };
+
+        window.handleFeed = function(foodId) {
+            if (state.isProcessing) return;
+            setState({ isProcessing: true });
+
+            const food = FOOD_DATABASE.find(f => f.id === foodId);
+
+            if (food.id === state.targetFood.id) {
+                // Benar
+                let msg = '';
+                if (state.lives === 3) msg = 'Nyam nyam nyam! Koki yang pintar!';
+                else if (state.lives === 2) msg = 'BAGUS... KAU MASIH BOLEH HIDUP.';
+                else msg = '...MASIH KURANG DARAHNYA...';
+                
+                setState({ emotion: 'happy', message: msg, score: state.score + 10 });
+                
+                setTimeout(() => {
+                    generateRound(state.lives);
+                }, 1500);
+            } else {
+                // Salah
+                const newLives = state.lives - 1;
+                let msg = '';
+                
+                if (newLives === 2) {
+                    msg = `KAU SALAH RESEP! BUKAN INI!`;
+                } else if (newLives === 1) {
+                    msg = `PISAUKU LEBIH TAJAM DARI PADA OTAKMU!!!`;
+                } else {
+                    msg = `SAATNYA MEMASAK... DIRIMU.`;
+                }
+
+                setState({ emotion: 'angry', message: msg, lives: newLives });
+
+                if (newLives <= 0) {
+                    setTimeout(() => {
+                        setState({ gameState: 'gameover' });
+                    }, 2000);
+                } else {
+                    setTimeout(() => {
+                        generateRound(newLives); 
+                    }, 2000);
+                }
+            }
+        };
+
+        // Mengatur kedipan layar saat nyawa tinggal 1
+        function manageFlickerEffect() {
+            if (state.lives === 1 && state.gameState === 'playing') {
+                if (!flickerInterval) {
+                    flickerInterval = setInterval(() => {
+                        const appElement = document.getElementById('app');
+                        if (appElement) {
+                            appElement.classList.toggle('brightness-50');
+                        }
+                    }, 150); // Kedipan setiap 150ms
+                }
+            } else {
+                if (flickerInterval) {
+                    clearInterval(flickerInterval);
+                    flickerInterval = null;
+                }
+                const appElement = document.getElementById('app');
+                if (appElement) {
+                    appElement.classList.remove('brightness-50');
+                }
+            }
+        }
+
+        // --- KOMPONEN WAJAH PISANG CSS ---
+        function getBananaCharacter() {
+            const baseAnim = state.lives === 1 ? 'animate-bounce' : (state.emotion === 'happy' && state.lives === 3 ? 'scale-110 -translate-y-4' : state.emotion === 'angry' ? 'animate-pulse' : '');
+            const hueShift = state.lives === 3 ? '' : state.lives === 2 ? 'sepia-[.2] saturate-150 contrast-110' : 'sepia-[.6] hue-rotate-[-20deg] saturate-150 contrast-150 brightness-75';
+
+            let faceHTML = '';
+
+            // LEVEL 3: SANTAI
+            if (state.lives === 3) {
+                faceHTML = `
+                    <div class="flex gap-2 mb-1">
+                        <div class="w-6 h-6 bg-[#38bdf8] rounded-full border-[2.5px] border-black relative overflow-hidden flex justify-center items-end pb-1">
+                            <div class="absolute top-0 left-0 w-full h-1/2 bg-[#facc15] border-b-[2.5px] border-black"></div>
+                            <div class="w-2.5 h-2.5 bg-black rounded-full"></div>
+                        </div>
+                        <div class="w-6 h-6 bg-[#38bdf8] rounded-full border-[2.5px] border-black relative overflow-hidden flex justify-center items-end pb-1">
+                            <div class="absolute top-0 left-0 w-full h-1/2 bg-[#facc15] border-b-[2.5px] border-black"></div>
+                            <div class="w-2.5 h-2.5 bg-black rounded-full"></div>
+                        </div>
+                    </div>
+                    <div class="w-2 h-2 border-b-[2px] border-l-[2px] border-black rounded-bl-full mr-2 mb-1"></div>
+                    <div class="w-7 h-3 border-b-[2.5px] border-r-[2.5px] border-black rounded-br-full rounded-bl-sm transform rotate-12 -ml-2"></div>
+                `;
+            }
+            // LEVEL 2: MARAH
+            else if (state.lives === 2) {
+                faceHTML = `
+                    <div class="flex gap-1 mb-1 mt-1">
+                        <div class="w-7 h-7 bg-white rounded-full border-[2.5px] border-black relative overflow-hidden flex justify-center items-center">
+                            <div class="absolute top-0 left-[-20%] w-[140%] h-[60%] bg-[#facc15] border-b-[3px] border-black transform rotate-12 origin-top-right"></div>
+                            <div class="w-3 h-3 bg-[#0ea5e9] rounded-full border-[1.5px] border-black mt-2 flex justify-center items-center">
+                               <div class="w-1.5 h-1.5 bg-black rounded-full"></div>
+                            </div>
+                        </div>
+                        <div class="w-7 h-7 bg-white rounded-full border-[2.5px] border-black relative overflow-hidden flex justify-center items-center">
+                            <div class="absolute top-0 left-[-20%] w-[140%] h-[60%] bg-[#facc15] border-b-[3px] border-black transform -rotate-12 origin-top-left"></div>
+                            <div class="w-3 h-3 bg-[#0ea5e9] rounded-full border-[1.5px] border-black mt-2 flex justify-center items-center">
+                               <div class="w-1.5 h-1.5 bg-black rounded-full"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="w-1.5 h-1.5 bg-black rounded-full mb-1"></div>
+                    <div class="w-14 h-9 bg-[#7f1d1d] border-[2.5px] border-black rounded-t-sm rounded-b-[2rem] relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-full flex justify-around px-0.5">
+                            ${[1,2,3,4,5].map(i => `<div class="w-0 h-0 border-l-[3.5px] border-l-transparent border-r-[3.5px] border-r-transparent border-t-[8px] border-t-[#ffedd5]"></div>`).join('')}
+                        </div>
+                        <div class="absolute bottom-0 left-0 w-full flex justify-around px-1">
+                            ${[1,2,3,4].map(i => `<div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[8px] border-b-[#ffedd5]"></div>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            // LEVEL 1: SERAM
+            else if (state.lives === 1) {
+                faceHTML = `
+                    <div class="flex gap-2 mb-2 mt-2 relative">
+                        <div class="absolute -left-3 top-4 w-4 h-[1.5px] bg-black -rotate-45"></div>
+                        <div class="absolute -left-4 top-5 w-3 h-[1.5px] bg-black rotate-12"></div>
+                        <div class="absolute -right-3 top-4 w-4 h-[1.5px] bg-black rotate-45"></div>
+                        <div class="absolute -right-4 top-5 w-3 h-[1.5px] bg-black -rotate-12"></div>
+
+                        <div class="w-9 h-10 bg-[#111] rounded-[40%] border-[2px] border-black shadow-[inset_0_0_10px_black] transform rotate-12 flex justify-center items-center">
+                            <div class="w-1.5 h-1.5 bg-yellow-500 rounded-full opacity-80 shadow-[0_0_5px_yellow]"></div>
+                        </div>
+                        <div class="w-9 h-10 bg-[#111] rounded-[40%] border-[2px] border-black shadow-[inset_0_0_10px_black] transform -rotate-12 flex justify-center items-center">
+                            <div class="w-1.5 h-1.5 bg-yellow-500 rounded-full opacity-80 shadow-[0_0_5px_yellow]"></div>
+                        </div>
+                    </div>
+                    <div class="w-2.5 h-1.5 border-b-2 border-black rounded-full mb-1"></div>
+                    <div class="w-14 h-6 bg-[#0a0a0a] border-[2px] border-black rounded-b-full rounded-t-[50%] mt-1 shadow-[0_0_15px_rgba(0,0,0,0.5)]"></div>
+                `;
+            }
+
+            return `
+                <div class="relative inline-block transition-all duration-500 ${baseAnim} ${hueShift} z-10">
+                    <div class="absolute top-10 left-10 text-[150px] leading-none text-black transition-opacity duration-1000 blur-xl transform -rotate-12 ${state.lives === 3 ? 'opacity-10' : state.lives === 2 ? 'opacity-40 scale-110' : 'opacity-80 scale-150 animate-pulse'}">
+                        🍌
+                    </div>
+                    <div class="relative text-[150px] leading-none select-none drop-shadow-2xl transform -rotate-12 z-10">
+                        🍌
+                    </div>
+                    <div class="absolute top-[35%] left-[25%] flex flex-col items-center w-1/2 -rotate-12 z-20">
+                        ${faceHTML}
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- RENDER ENGINE ---
+        function render() {
+            const app = document.getElementById('app');
+            
+            // Konfigurasi Dinamis Ubin Dapur
+            let bgStyle = '';
+            if (state.gameState === 'gameover') {
+                app.style.backgroundColor = 'black';
+                app.style.backgroundImage = 'none';
+            } else {
+                const bgColors = { 3: '#F8FAFC', 2: '#44403C', 1: '#1A0505' };
+                const bgLines = { 3: 'rgba(0,0,0,0.05)', 2: 'rgba(0,0,0,0.3)', 1: 'rgba(100,0,0,0.5)' };
+                app.style.backgroundColor = bgColors[state.lives];
+                app.style.backgroundImage = `
+                    linear-gradient(to right, ${bgLines[state.lives]} 2px, transparent 2px),
+                    linear-gradient(to bottom, ${bgLines[state.lives]} 2px, transparent 2px)
+                `;
+                app.style.backgroundSize = '60px 60px';
+                app.classList.add('kitchen-bg');
+            }
+
+            // HTML HEADER
+            let heartsHTML = '';
+            for(let i = 1; i <= 3; i++) {
+                heartsHTML += (i <= state.lives ? icons.heart(state.lives) : icons.heartCrack(state.lives));
+            }
+
+            const headerHTML = `
+                <div class="w-full max-w-2xl p-4 flex justify-between items-center z-30 transition-all duration-1000 ${
+                    state.lives === 3 ? 'bg-white/90 shadow-md backdrop-blur-sm' : 
+                    state.lives === 2 ? 'bg-stone-900/90 border-b border-red-900/50 shadow-[0_5px_15px_rgba(0,0,0,0.5)]' : 
+                    'bg-black/90 border-b border-red-600 shadow-[0_5px_20px_rgba(255,0,0,0.3)]'
+                }">
+                    <div class="flex items-center gap-2">
+                        <div class="flex gap-1">${heartsHTML}</div>
+                    </div>
+                    <div class="text-2xl font-black px-4 py-1 rounded-full border-2 transition-colors duration-1000 ${
+                        state.lives === 3 ? 'text-emerald-700 bg-emerald-100 border-emerald-300' : 
+                        state.lives === 2 ? 'text-red-500 bg-stone-800 border-red-900' : 
+                        'text-red-600 bg-black border-red-600 animate-pulse shadow-[0_0_15px_red]'
+                    }">
+                        ${state.lives === 1 ? 'JIWA' : 'SKOR'}: ${state.score}
+                    </div>
+                </div>
+            `;
+
+            // HTML VIEW BERDASARKAN STATE
+            let viewHTML = '';
+
+            if (state.gameState === 'start') {
+                viewHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center z-20">
+                        ${getBananaCharacter()}
+                        <div class="bg-white/80 p-8 rounded-3xl shadow-2xl backdrop-blur-sm border border-gray-200 mt-6">
+                            <h1 class="text-5xl font-black mb-2 text-stone-800 drop-shadow-sm">Dapur Tuan Pisang</h1>
+                            <p class="text-xl text-stone-600 mb-8 max-w-md mx-auto">
+                                Siapkan makanan yang tepat di talenan. Jangan buat Koki Pisang marah, pisaunya sangat tajam!
+                            </p>
+                            <button 
+                                onclick="startGame()"
+                                class="mx-auto flex items-center justify-center gap-3 bg-emerald-600 hover:bg-emerald-700 text-white text-2xl font-bold py-4 px-10 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 border-b-4 border-emerald-800"
+                            >
+                                ${icons.play} MULAI MEMASAK
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } 
+            else if (state.gameState === 'gameover') {
+                viewHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center z-40 w-full h-full bg-black fixed inset-0">
+                        <div class="text-[120px] md:text-[180px] leading-none mb-4 animate-ping drop-shadow-[0_0_40px_red]">🔪</div>
+                        <h1 class="text-6xl md:text-8xl font-black mt-2 mb-2 text-red-600 tracking-tighter drop-shadow-[0_0_15px_red] animate-pulse uppercase">KAU SUDAH DICINCANG</h1>
+                        <p class="text-2xl md:text-3xl font-mono text-red-800 mb-8 mt-4">Dagingmu menjadi menu makan malam ini.</p>
+                        <p class="text-xl font-bold text-red-900 mb-12">Total Masakan Berhasil: ${state.score}</p>
+                        <button 
+                            onclick="startGame()"
+                            class="flex items-center justify-center gap-3 bg-black border-2 border-red-900 hover:bg-red-950 text-red-600 hover:text-red-500 text-xl font-bold py-4 px-10 rounded-sm shadow-[0_0_15px_red] transform transition hover:scale-105"
+                        >
+                            ${icons.refresh} KEMBALI KE DAPUR?
+                        </button>
+                        <div class="fixed top-0 left-0 w-full h-32 bg-gradient-to-b from-red-900 to-transparent opacity-50 pointer-events-none"></div>
+                        <div class="fixed inset-0 opacity-10 pointer-events-none mix-blend-overlay" style="background-image: url('data:image/svg+xml,%3Csvg viewBox=%270 0 200 200%27 xmlns=%27http://www.w3.org/2000/svg%27%3E%3Cfilter id=%27noiseFilter%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%270.8%27 numOctaves=%273%27 stitchTiles=%27stitch%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url(%23noiseFilter)%27/%3E%3C/svg%3E')"></div>
+                    </div>
+                `;
+            }
+            else if (state.gameState === 'playing') {
+                const foodsHTML = state.tableFoods.map(food => `
+                    <button
+                        ${state.isProcessing ? 'disabled' : ''}
+                        onclick="handleFeed('${food.id}')"
+                        class="relative group w-20 h-20 md:w-28 md:h-28 rounded-full flex flex-col items-center justify-center transition-all duration-200
+                        ${state.isProcessing ? 'cursor-not-allowed opacity-80' : 'cursor-pointer hover:-translate-y-3 hover:scale-110 active:translate-y-0'}"
+                    >
+                        <div class="absolute -bottom-2 w-16 h-4 bg-black/30 rounded-full blur-md group-hover:w-20 group-hover:bg-black/40 transition-all"></div>
+                        <span class="relative text-5xl md:text-6xl drop-shadow-xl z-10 transition-transform ${state.lives === 1 ? 'brightness-75 sepia-[.3] hue-rotate-[-30deg] saturate-150' : ''}">
+                            ${food.emoji}
+                        </span>
+                        <div class="absolute inset-0 rounded-full opacity-0 group-hover:opacity-100 transition-opacity z-20 ${state.lives === 3 ? 'bg-white/10' : state.lives === 2 ? 'bg-red-500/10' : 'bg-red-500/30'}"></div>
+                    </button>
+                `).join('');
+
+                viewHTML = `
+                    <div class="flex-1 flex flex-col w-full max-w-4xl relative z-10">
+                        <div class="flex-1 flex flex-col items-center justify-end pb-8 relative z-20">
+                            
+                            ${state.lives < 3 ? `<div class="absolute bottom-20 right-1/4 w-32 h-32 bg-red-800/40 rounded-full blur-2xl transition-opacity duration-1000 ${state.lives === 1 ? 'opacity-100 scale-150' : 'opacity-50'}"></div>` : ''}
+
+                            <div class="relative border-2 p-4 rounded-sm shadow-xl mb-12 max-w-[80%] text-center transition-all duration-500 z-30 ${
+                                state.lives === 3 ? 'border-gray-300 text-stone-800 bg-[#fdfbf7] shadow-[2px_2px_10px_rgba(0,0,0,0.1)]' :
+                                state.lives === 2 ? 'border-red-900/50 text-red-900 bg-[#d7c9b8] shadow-[0_0_20px_rgba(0,0,0,0.5)] font-mono rotate-1' :
+                                'border-red-600 text-red-500 bg-black shadow-[0_0_40px_rgba(255,0,0,0.6)] font-mono animate-pulse font-black scale-105 -rotate-2'
+                            }">
+                                <div class="absolute -top-3 left-1/2 -translate-x-1/2 w-8 h-4 bg-gray-400/50 rotate-3"></div>
+                                <p class="text-2xl md:text-3xl font-bold ${state.lives < 3 ? 'uppercase tracking-widest' : ''}">
+                                    ${state.message}
+                                </p>
+                            </div>
+
+                            ${getBananaCharacter()}
+                        </div>
+
+                        <!-- AREA MEJA DAPUR & TALENAN -->
+                        <div class="relative w-full rounded-t-[2rem] pt-6 pb-8 px-4 md:px-12 z-30 transition-all duration-1000 border-t-[12px] ${
+                            state.lives === 3 ? 'bg-stone-800 border-stone-600 shadow-[0_-20px_40px_rgba(0,0,0,0.3)]' : 
+                            state.lives === 2 ? 'bg-stone-950 border-stone-800 shadow-[0_-20px_50px_rgba(0,0,0,0.6)]' : 
+                            'bg-black border-red-900 shadow-[0_-20px_60px_rgba(255,0,0,0.3)]'
+                        }">
+                            <div class="absolute top-2 left-4 right-4 h-1 border-b border-white/10"></div>
+                            
+                            <div class="relative mx-auto max-w-2xl rounded-2xl p-6 transition-all duration-1000 border-b-8 border-r-4 ${
+                                state.lives === 3 ? 'bg-[#c29663] border-[#8a633a] shadow-inner' : 
+                                state.lives === 2 ? 'bg-[#735133] border-[#4a321d]' : 
+                                'bg-[#361a1a] border-[#1f0a0a] shadow-[inset_0_0_40px_rgba(255,0,0,0.2)]'
+                            }">
+                                <div class="absolute inset-0 opacity-20 pointer-events-none rounded-2xl overflow-hidden">
+                                    <div class="w-full h-full" style="background-image: repeating-linear-gradient(0deg, transparent, transparent 10px, rgba(0,0,0,0.1) 10px, rgba(0,0,0,0.1) 20px)"></div>
+                                </div>
+                                ${state.lives < 3 ? `<div class="absolute inset-0 pointer-events-none rounded-2xl transition-opacity duration-1000 bg-[radial-gradient(circle_at_50%_50%,rgba(150,0,0,0.4),transparent_60%)] ${state.lives === 1 ? 'opacity-100 animate-pulse' : 'opacity-50'}"></div>` : ''}
+
+                                <div class="grid grid-cols-3 gap-4 md:gap-8 h-full place-items-center relative z-10">
+                                    ${foodsHTML}
+                                </div>
+                            </div>
+                            
+                            <div class="mt-6 font-bold flex justify-center items-center gap-2 text-sm uppercase tracking-widest pointer-events-none transition-colors duration-1000 ${
+                                state.lives === 3 ? 'text-stone-500' : state.lives === 2 ? 'text-stone-700' : 'text-red-950'
+                            }">
+                                ${icons.flame(state.lives)} Meja Dapur Koki Pisang ${icons.flame(state.lives)}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // HTML VIGNETTE
+            const vignetteHTML = `
+                <div class="fixed inset-0 pointer-events-none z-40 transition-opacity duration-1000 ${
+                    state.lives === 3 ? 'opacity-20' : state.lives === 2 ? 'opacity-70' : 'opacity-100'
+                }" style="background: radial-gradient(circle, transparent ${state.lives === 3 ? '60%' : '30%'}, rgba(0,0,0,${state.lives === 3 ? '0.5' : '0.9'}) 100%)"></div>
+            `;
+
+            // RENDER ALL TO DOM
+            app.innerHTML = headerHTML + viewHTML + vignetteHTML;
+        }
+
+        // Initialize First Render
+        render();
+
+    </script>
+</body>
+</html>
